@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { exportToCSV, printTable } from "../../utils/exportUtils";
+import { exportToExcel, importFromExcel } from "../../utils/excelUtils";
 import { AGE_GROUP_META } from "../../utils/dateUtils";
 import { useToast } from "../../contexts/ToastContext";
 
@@ -27,20 +28,42 @@ export default function Topbar({ page, onToggleSidebar, records, area, onImport 
   const dateStr = today.toLocaleDateString("en-IN",{ day:"2-digit", month:"short", year:"numeric" });
 
   const handleImportClick = () => fileRef.current?.click();
-  const handleFile = (e) => {
+  const handleFile = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
-    e.target.value = "";
-    const reader = new FileReader();
-    reader.onload = (ev) => {
+    const isExcel = file.name.endsWith(".xlsx") || file.name.endsWith(".xls");
+    
+    e.target.value = ""; // Reset for same-file re-selection
+
+    if (isExcel) {
       try {
-        const data = JSON.parse(ev.target.result);
-        if (Array.isArray(data)) { onImport(data); showToast(`✓ Imported ${data.length} records — SL reordered by DOB`); }
-        else showToast("Invalid JSON format","error");
-      } catch { showToast("Could not parse file","error"); }
-    };
-    reader.readAsText(file);
+        const data = await importFromExcel(file);
+        if (Array.isArray(data)) {
+          onImport(data);
+          showToast(`✓ Imported ${data.length} records from Excel`);
+        } else {
+          showToast("Invalid Excel format", "error");
+        }
+      } catch (err) {
+        console.error(err);
+        showToast("Could not parse Excel file", "error");
+      }
+    } else {
+      // Legacy JSON import
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (Array.isArray(data)) { onImport(data); showToast(`✓ Imported ${data.length} records from JSON`); }
+          else showToast("Invalid JSON format","error");
+        } catch { showToast("Could not parse JSON file","error"); }
+      };
+      reader.readAsText(file);
+    }
   };
 
+  const handleExportExcel = () => {
+    exportToExcel(records, area); showToast("✓ Excel exported"); setExportOpen(false);
+  };
   const handleExportCSV = () => {
     exportToCSV(records, area); showToast("✓ CSV exported"); setExportOpen(false);
   };
@@ -74,14 +97,15 @@ export default function Topbar({ page, onToggleSidebar, records, area, onImport 
       </div>
 
       <div className="topbar-right">
-        <input type="file" ref={fileRef} accept=".json" onChange={handleFile} style={{ display:"none" }} />
+        <input type="file" ref={fileRef} accept=".json,.xlsx,.xls" onChange={handleFile} style={{ display:"none" }} />
         <button className="tb-btn tb-import" onClick={handleImportClick}>⬆ Import</button>
         <div style={{ position:"relative" }}>
           <button className="tb-btn tb-export" onClick={() => setExportOpen(v => !v)}>⬇ Export</button>
           {exportOpen && (
             <div className="export-menu" onMouseLeave={() => setExportOpen(false)}>
               <div className="export-section">📄 Data Export</div>
-              <button onClick={handleExportCSV}>💾 CSV Spreadsheet</button>
+              <button onClick={handleExportExcel}>📊 Excel Spreadsheet</button>
+              <button onClick={handleExportCSV}>💾 CSV (Legacy)</button>
               <button onClick={handleExportJSON}>📦 JSON Backup</button>
               <div className="export-divider" />
               <div className="export-section">🖨 Print</div>
